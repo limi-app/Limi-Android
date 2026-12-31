@@ -49,7 +49,7 @@ object KtorIrNetworkResolver : IrNetworkResolver {
     }
   }
 
-  override suspend fun fetchRedirectLocation(url: Url): String? {
+  override suspend fun fetchRedirectLocation(url: String): String? {
     return try {
       val response = manualRedirectClient.get(url)
       if (response.status.value in 300..399) response.headers["Location"] else null
@@ -60,7 +60,7 @@ object KtorIrNetworkResolver : IrNetworkResolver {
     }
   }
 
-  override suspend fun fetchBodyText(url: Url): String? {
+  override suspend fun fetchBodyText(url: String): String? {
     return try {
       val response = bodyFetchClient.get(url)
       if (!response.status.isSuccess()) return null

@@ -27,6 +27,7 @@ import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
 import personal.limi.data.rules.RuleConfig
 import personal.limi.ir.LimiIrEngine
+import personal.limi.ir.activeMaskFromConfig
 import personal.limi.ir.compileBraveCleanUrlsViaRust
 import personal.limi.ir.compileBraveDebounceViaRust
 import personal.limi.ir.compileBraveQueryFilterViaRust

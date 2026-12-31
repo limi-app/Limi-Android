@@ -26,7 +26,7 @@ kotlinxIo = "0.9.3"
 kotlinxSerialization = "1.13.0"
 ksp = "2.3.16"
 ktor = "3.6.3"
-limiIr = "0.1.0-ecb19a3"
+limiIr = "0.1.0-be6321b"
 material3 = "1.13.0"
 navigationCompose = "2.10.0"
 navigationEventCompose = "1.1.0"
@@ -74,7 +74,7 @@ kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.re
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
-limi-ir-android = { module = "personal.limi:limi-ir-android", version.ref = "limiIr" }
+limi-ir = { module = "personal.limi:limi-ir", version.ref = "limiIr" }
 limi-ir-host = { module = "personal.limi:limi-ir-host", version.ref = "limiIr" }
 navigation-compose = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "navigationCompose" }
 navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigationEventCompose" }

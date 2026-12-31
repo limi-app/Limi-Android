@@ -1,5 +1,8 @@
+import java.io.File
 import java.io.StringReader
+import java.net.URI
 import java.util.Properties
+import java.util.zip.ZipInputStream
 
 rootProject.name = "Limi"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
@@ -56,6 +59,65 @@ val limiIrReleaseTag =
             if ('-' in version) "sha-${version.substringAfterLast('-')}" else "v$version"
         }
 
+fun resolvePublicReleaseMavenRepo(version: String, tag: String): File? {
+    val localM2Module =
+        File(
+            System.getProperty("user.home"),
+            ".m2/repository/personal/limi/limi-ir/$version/limi-ir-$version.module",
+        )
+    if (localM2Module.isFile) return null
+
+    val cacheDir = File(gradle.gradleUserHomeDir, "caches/limi-ir-maven/$version")
+    val readyMarker = File(cacheDir, ".ready")
+    if (readyMarker.isFile) return cacheDir
+
+    val url =
+        "https://github.com/limi-app/Limi-IR/releases/download/$tag/limi-ir-kmp-maven-$version.zip"
+    return runCatching {
+        val tempDir = File(cacheDir.parentFile, "$version.tmp-${System.currentTimeMillis()}")
+        tempDir.mkdirs()
+        try {
+            val destCanonical = tempDir.canonicalFile.toPath()
+            URI(url).toURL().openStream().use { raw ->
+                ZipInputStream(raw).use { zis ->
+                    while (true) {
+                        val entry = zis.nextEntry ?: break
+                        val outFile = File(tempDir, entry.name)
+                        val outPath = outFile.canonicalFile.toPath()
+                        require(outPath.startsWith(destCanonical)) {
+                            "Blocked unsafe zip entry: ${entry.name}"
+                        }
+                        if (entry.isDirectory) {
+                            outFile.mkdirs()
+                        } else {
+                            outFile.parentFile?.mkdirs()
+                            outFile.outputStream().use { zis.copyTo(it) }
+                        }
+                        zis.closeEntry()
+                    }
+                }
+            }
+            cacheDir.deleteRecursively()
+            if (!tempDir.renameTo(cacheDir)) {
+                tempDir.copyRecursively(cacheDir, overwrite = true)
+                tempDir.deleteRecursively()
+            }
+            readyMarker.writeText("$tag\n")
+            cacheDir
+        } catch (t: Throwable) {
+            tempDir.deleteRecursively()
+            throw t
+        }
+    }.getOrNull()
+}
+
+val publicReleaseMavenRepo: File? =
+    if (gprUser == null && gprKey == null && limiIrVersion != null && limiIrReleaseTag != null) {
+        resolvePublicReleaseMavenRepo(limiIrVersion, limiIrReleaseTag)
+    } else {
+        null
+    }
+
 dependencyResolutionManagement {
     repositories {
         mavenLocal {
@@ -84,17 +146,11 @@ dependencyResolutionManagement {
                 }
             }
         }
-        if (limiIrReleaseTag != null) {
-            ivy {
+        if (publicReleaseMavenRepo != null) {
+            maven {
                 name = "GitHubReleasesLimiIR"
-                url = uri("https://github.com/limi-app/Limi-IR/releases/download/$limiIrReleaseTag/")
-                patternLayout {
-                    artifact("[artifact]-[revision].[ext]")
-                }
-                metadataSources {
-                    artifact()
-                }
-                content {
+                url = publicReleaseMavenRepo.toURI()
+                mavenContent {
                     includeGroup("personal.limi")
                 }
             }

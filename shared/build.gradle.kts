@@ -81,6 +81,7 @@ kotlin {
       implementation(libs.kotlincrypto.hash.sha2)
       implementation(libs.aboutlibraries.core)
       implementation(libs.compose.material.symbols)
+      implementation(libs.limi.ir)
     }
     androidMain.dependencies {
       implementation(libs.androidx.activity.compose)
@@ -92,7 +93,6 @@ kotlin {
       implementation(libs.kotlinx.coroutines.play.services)
       implementation(libs.androidx.browser)
       implementation(libs.barcode.scanning)
-      implementation(libs.limi.ir.android.get().let { "${it.group}:${it.name}:${it.version}@aar" })
     }
     commonTest.dependencies {
       implementation(libs.kotlin.test)

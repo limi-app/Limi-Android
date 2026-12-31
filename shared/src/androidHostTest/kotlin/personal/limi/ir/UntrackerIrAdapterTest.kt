@@ -90,8 +90,8 @@ class UntrackerIrAdapterTest {
 
     val fakeResolver =
       object : IrNetworkResolver {
-        override suspend fun fetchRedirectLocation(url: Url): String? =
-          when (url.toString()) {
+        override suspend fun fetchRedirectLocation(url: String): String? =
+          when (url) {
             "https://b23.tv/abc123" ->
               "https://www.bilibili.com/video/BV1xx411c7mD?spm_id_from=333&p=1&t=88"
             "https://xhslink.com/xyz" ->
@@ -104,8 +104,8 @@ class UntrackerIrAdapterTest {
             else -> null
           }
 
-        override suspend fun fetchBodyText(url: Url): String? =
-          if (url.host == "m.tb.cn") {
+        override suspend fun fetchBodyText(url: String): String? =
+          if (Url(url).host == "m.tb.cn") {
             "<script>var url = 'https://item.taobao.com/item.htm?id=777888&ut_sk=1.2.3';</script>"
           } else {
             null

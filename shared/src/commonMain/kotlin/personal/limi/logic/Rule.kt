@@ -2,6 +2,9 @@ package personal.limi.logic
 
 import personal.limi.data.rules.RuleConfig
 import personal.limi.ir.LimiIrEngine
+import personal.limi.ir.activeMaskFromConfig
+import personal.limi.ir.loadCurrentRuntime
+import personal.limi.ir.loadRuleOverrides
 import personal.limi.utils.KtorIrNetworkResolver
 import personal.limi.utils.datastore.DataStorePreferences
 
