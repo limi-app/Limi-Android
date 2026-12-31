@@ -4,10 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import personal.limi.ir.adapters.ClearUrlsIrAdapter
-import personal.limi.ir.adapters.FirefoxIrAdapter
-import personal.limi.ir.adapters.UntrackerIrAdapter
-import personal.limi.ir.linker.LimiIrLinker
 import personal.limi.ir.model.IrSource
 import personal.limi.ir.model.RuleOverrides
 import personal.limi.ir.runtime.LimiIrRuntime
@@ -18,9 +14,9 @@ class RuleOverridesTest {
 
   @Test
   fun disablingClearUrlsProviderRespectsGroupGranularityWithoutBreakingOtherSources() {
-    val firefox = FirefoxIrAdapter.compile(stripList = setOf("fbclid"), allowList = emptySet())
+    val firefox = compileFirefoxModuleViaRust(stripList = setOf("fbclid"), allowList = emptySet())
     val clearUrls =
-      ClearUrlsIrAdapter.compile(
+      compileClearUrlsViaRust(
         ClearUrlsCatalog(
           providers =
             mapOf(
@@ -35,7 +31,7 @@ class RuleOverridesTest {
         ),
       )
 
-    val bundle = LimiIrLinker.link(listOf(firefox, clearUrls))
+    val bundle = LimiIrEngine.linkModules(listOf(firefox, clearUrls))
     val runtime = LimiIrRuntime(bundle)
     val bothMask = IrSource.FIREFOX.mask or IrSource.CLEAR_URLS.mask
     val url = "https://www.amazon.com/dp/B001?fbclid=1&yclid=2&tag=3&keep=4"
@@ -79,8 +75,8 @@ class RuleOverridesTest {
   @Test
   fun untrackerGroupOverridesAndBatchOperationsWorkIndependently() {
     val source = UntrackerTestFixture.loadRealBuiltinRuleList()
-    val module = UntrackerIrAdapter.compile(source)
-    val runtime = LimiIrRuntime(LimiIrLinker.link(listOf(module)))
+    val module = LimiIrEngine.compileSource(IrSource.UNTRACKER, source)
+    val runtime = LimiIrRuntime(LimiIrEngine.linkModules(listOf(module)))
     val mask = IrSource.UNTRACKER.mask
 
     val bilibiliGroup = module.groups.first { it.name == "Bilibili" }

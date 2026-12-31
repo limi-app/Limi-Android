@@ -7,12 +7,6 @@ import kotlin.time.measureTimedValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import personal.limi.ir.adapters.BraveIrAdapter
-import personal.limi.ir.adapters.BuiltinIrAdapter
-import personal.limi.ir.adapters.ClearUrlsIrAdapter
-import personal.limi.ir.adapters.FirefoxIrAdapter
-import personal.limi.ir.adapters.UntrackerIrAdapter
-import personal.limi.ir.linker.LimiIrLinker
 import personal.limi.ir.model.IrSource
 import personal.limi.ir.runtime.LimiIrRuntime
 import personal.limi.logic.rules.cloud.brave.BraveQueryRule
@@ -179,21 +173,21 @@ class LimiIrPerformanceTest {
   fun hostIndexedLimiIrOutperformsLegacySequentialPipelineWithEquivalentResults() {
     val corpus = buildRealisticCorpus()
 
-    // 1. Measure cold on-device compile + link + index latency
+    // 1. Measure cold on-device compile + link + index latency via Rust Limi-IR JNI
     val (runtime, compileAndIndexDuration) =
       measureTimedValue {
         val modules =
           listOf(
-            BuiltinIrAdapter.utmModule,
-            FirefoxIrAdapter.compile(corpus.firefoxStrip, corpus.firefoxAllow),
-            BraveIrAdapter.compileCleanUrls(corpus.braveCleanUrls),
-            BraveIrAdapter.compileQueryFilter(corpus.braveQueryFilter),
-            BraveIrAdapter.compileDebounce(corpus.braveDebounce),
-            ClearUrlsIrAdapter.compile(corpus.clearUrlsCatalog),
-            UntrackerIrAdapter.compile(corpus.untrackerSource),
+            LimiIrEngine.compileSource(IrSource.UTM),
+            compileFirefoxModuleViaRust(corpus.firefoxStrip, corpus.firefoxAllow),
+            compileBraveCleanUrlsViaRust(corpus.braveCleanUrls),
+            compileBraveQueryFilterViaRust(corpus.braveQueryFilter),
+            compileBraveDebounceViaRust(corpus.braveDebounce),
+            compileClearUrlsViaRust(corpus.clearUrlsCatalog),
+            LimiIrEngine.compileSource(IrSource.UNTRACKER, corpus.untrackerSource),
           )
         val rawRuleCount = modules.sumOf { it.rules.size }
-        val bundle = LimiIrLinker.link(modules)
+        val bundle = LimiIrEngine.linkModules(modules)
         assertTrue(
           "Expected cross-source deduplication (raw=$rawRuleCount, linked=${bundle.rules.size})",
           bundle.rules.size < rawRuleCount,

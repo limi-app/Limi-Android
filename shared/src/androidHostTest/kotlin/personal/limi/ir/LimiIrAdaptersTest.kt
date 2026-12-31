@@ -4,11 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import personal.limi.ir.adapters.BraveIrAdapter
-import personal.limi.ir.adapters.BuiltinIrAdapter
-import personal.limi.ir.adapters.ClearUrlsIrAdapter
-import personal.limi.ir.adapters.FirefoxIrAdapter
-import personal.limi.ir.linker.LimiIrLinker
 import personal.limi.ir.model.IrSource
 import personal.limi.ir.runtime.LimiIrRuntime
 import personal.limi.logic.rules.cloud.brave.BraveQueryRule
@@ -21,12 +16,12 @@ class LimiIrAdaptersTest {
   @Test
   fun compilesAndExecutesAllFiveCloudSourcesAndBuiltins() {
     val firefox =
-      FirefoxIrAdapter.compile(
+      compileFirefoxModuleViaRust(
         stripList = setOf("gclid", "fbclid", "mkt_tok"),
         allowList = setOf("googleadservices.com"),
       )
     val braveCleanUrls =
-      BraveIrAdapter.compileCleanUrls(
+      compileBraveCleanUrlsViaRust(
         listOf(
           BraveQueryRule(
             include = listOf("*://*.amazon.*/*"),
@@ -36,11 +31,11 @@ class LimiIrAdaptersTest {
         ),
       )
     val braveQueryFilter =
-      BraveIrAdapter.compileQueryFilter(
+      compileBraveQueryFilterViaRust(
         listOf(BraveQueryRule(include = listOf("*://*/*"), params = listOf("mc_eid"))),
       )
     val braveDebounce =
-      BraveIrAdapter.compileDebounce(
+      compileBraveDebounceViaRust(
         listOf(
           DebounceRule(
             include = listOf("*://go.skimresources.com/*"),
@@ -67,7 +62,7 @@ class LimiIrAdaptersTest {
         ),
       )
     val clearUrls =
-      ClearUrlsIrAdapter.compile(
+      compileClearUrlsViaRust(
         ClearUrlsCatalog(
           providers =
             mapOf(
@@ -99,10 +94,10 @@ class LimiIrAdaptersTest {
       )
 
     val bundle =
-      LimiIrLinker.link(
+      LimiIrEngine.linkModules(
         listOf(
-          BuiltinIrAdapter.utmModule,
-          BuiltinIrAdapter.utmEnhancedModule,
+          LimiIrEngine.compileSource(IrSource.UTM),
+          LimiIrEngine.compileSource(IrSource.UTM_ENHANCED),
           firefox,
           braveCleanUrls,
           braveQueryFilter,

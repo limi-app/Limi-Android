@@ -5,12 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import personal.limi.data.rules.RuleConfig
-import personal.limi.ir.adapters.BraveIrAdapter
-import personal.limi.ir.adapters.BuiltinIrAdapter
-import personal.limi.ir.adapters.ClearUrlsIrAdapter
-import personal.limi.ir.adapters.FirefoxIrAdapter
-import personal.limi.ir.adapters.UntrackerIrAdapter
-import personal.limi.ir.linker.LimiIrLinker
 import personal.limi.ir.model.IrAction
 import personal.limi.ir.model.IrHostMatcher
 import personal.limi.ir.model.IrParamMatcher
@@ -124,9 +118,10 @@ class LimiIrEdgeCaseAndStressTest {
 
   @Test
   fun handlesMalformedUrlsValuelessParamsMultiValuesAndUnicodeSafely() {
-    val untracker = UntrackerIrAdapter.compile(UntrackerTestFixture.loadRealBuiltinRuleList())
+    val untracker =
+      LimiIrEngine.compileSource(IrSource.UNTRACKER, UntrackerTestFixture.loadRealBuiltinRuleList())
     val clearUrls =
-      ClearUrlsIrAdapter.compile(
+      compileClearUrlsViaRust(
         ClearUrlsCatalog(
           providers =
             mapOf(
@@ -136,7 +131,11 @@ class LimiIrEdgeCaseAndStressTest {
         ),
       )
     val runtime =
-      LimiIrRuntime(LimiIrLinker.link(listOf(BuiltinIrAdapter.utmModule, clearUrls, untracker)))
+      LimiIrRuntime(
+        LimiIrEngine.linkModules(
+          listOf(LimiIrEngine.compileSource(IrSource.UTM), clearUrls, untracker),
+        ),
+      )
     val allMask = IrSource.UTM.mask or IrSource.CLEAR_URLS.mask or IrSource.UNTRACKER.mask
 
     // Blank / malformed / non-http inputs never throw
@@ -251,7 +250,7 @@ class LimiIrEdgeCaseAndStressTest {
 
     val runtime =
       LimiIrRuntime(
-        LimiIrLinker.link(
+        LimiIrEngine.linkModules(
           listOf(
             personal.limi.ir.model.IrModule(
               source = IrSource.CLEAR_URLS,
@@ -271,7 +270,7 @@ class LimiIrEdgeCaseAndStressTest {
       runtime.cleanUrlSync("https://bar.com/?t1=1&keep=1", mask).cleanedUrl,
     )
     assertEquals(
-      "https://other.org/?next=https%3A%2F%2Ftarget.example&keep=1",
+      "https://other.org/?next=https://target.example&keep=1",
       runtime
         .cleanUrlSync("https://other.org/?next=https://target.example&t2=1&keep=1", mask)
         .cleanedUrl,
@@ -285,7 +284,7 @@ class LimiIrEdgeCaseAndStressTest {
       runtime.cleanUrlSync("https://preshop.example/?t4=1&keep=1", mask).cleanedUrl,
     )
     assertEquals(
-      "https://searchXapp/?keep=1",
+      "https://searchxapp/?keep=1",
       runtime.cleanUrlSync("https://searchXapp/?t5=1&keep=1", mask).cleanedUrl,
     )
     assertEquals(
@@ -297,11 +296,11 @@ class LimiIrEdgeCaseAndStressTest {
   @Test
   fun firefoxExemptionRespectsExactAndSubdomainMatchWithoutOverMatchingLookalikes() {
     val firefox =
-      FirefoxIrAdapter.compile(
+      compileFirefoxModuleViaRust(
         stripList = setOf("gclid"),
         allowList = setOf("googleadservices.com"),
       )
-    val runtime = LimiIrRuntime(LimiIrLinker.link(listOf(firefox)))
+    val runtime = LimiIrRuntime(LimiIrEngine.linkModules(listOf(firefox)))
     val mask = IrSource.FIREFOX.mask
 
     // Apex and subdomain are exempt
@@ -322,17 +321,42 @@ class LimiIrEdgeCaseAndStressTest {
 
   @Test
   fun braveUrlPatternMatcherHandlesSchemesWildcardsAndInvalidPatternsGracefully() {
-    val valid = BraveIrAdapter.parseUrlPatternToIr("https://*.amazon.*/*")
-    assertTrue(valid is IrUrlMatcher.Structured)
+    val validMod =
+      compileBraveCleanUrlsViaRust(
+        listOf(
+          personal.limi.logic.rules.cloud.brave.BraveQueryRule(
+            include = listOf("https://*.amazon.*/*"),
+            params = listOf("ref"),
+          ),
+        ),
+      )
+    assertTrue(validMod.rules.single().scope is IrUrlMatcher.Structured)
 
-    assertEquals(IrUrlMatcher.AnyUrl, BraveIrAdapter.parseUrlPatternToIr("*://*/*"))
-    assertEquals(null, BraveIrAdapter.parseUrlPatternToIr("not-a-pattern"))
-    assertEquals(null, BraveIrAdapter.parseUrlPatternToIr("https:///missing-host"))
-    assertEquals(null, BraveIrAdapter.parseUrlPatternToIr("://missing-scheme"))
+    val anyMod =
+      compileBraveCleanUrlsViaRust(
+        listOf(
+          personal.limi.logic.rules.cloud.brave.BraveQueryRule(
+            include = listOf("*://*/*"),
+            params = listOf("ref"),
+          ),
+        ),
+      )
+    assertEquals(IrUrlMatcher.AnyUrl, anyMod.rules.single().scope)
+
+    val invalidMod =
+      compileBraveCleanUrlsViaRust(
+        listOf(
+          personal.limi.logic.rules.cloud.brave.BraveQueryRule(
+            include = listOf("not-a-pattern", "https:///missing-host", "://missing-scheme"),
+            params = listOf("ref"),
+          ),
+        ),
+      )
+    assertTrue(invalidMod.rules.isEmpty())
 
     // Verify scheme restriction is enforced in runtime
     val httpOnlyRule =
-      BraveIrAdapter.compileCleanUrls(
+      compileBraveCleanUrlsViaRust(
         listOf(
           personal.limi.logic.rules.cloud.brave.BraveQueryRule(
             include = listOf("https://shop.example/*"),
@@ -340,7 +364,7 @@ class LimiIrEdgeCaseAndStressTest {
           ),
         ),
       )
-    val runtime = LimiIrRuntime(LimiIrLinker.link(listOf(httpOnlyRule)))
+    val runtime = LimiIrRuntime(LimiIrEngine.linkModules(listOf(httpOnlyRule)))
     val mask = IrSource.BRAVE_CLEAN_URLS.mask
     assertEquals(
       "https://shop.example/item",

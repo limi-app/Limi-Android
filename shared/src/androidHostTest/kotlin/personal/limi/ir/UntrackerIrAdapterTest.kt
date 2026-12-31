@@ -7,8 +7,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import personal.limi.ir.adapters.UntrackerIrAdapter
-import personal.limi.ir.linker.LimiIrLinker
 import personal.limi.ir.model.IrSource
 import personal.limi.ir.model.RuleOverrides
 import personal.limi.ir.runtime.IrNetworkResolver
@@ -19,8 +17,8 @@ class UntrackerIrAdapterTest {
   private fun loadRealUntrackerSource(): String = UntrackerTestFixture.loadRealBuiltinRuleList()
 
   private fun buildRealUntrackerRuntime(): Pair<LimiIrRuntime, personal.limi.ir.model.IrModule> {
-    val module = UntrackerIrAdapter.compile(loadRealUntrackerSource(), upstreamVersion = "fixture")
-    val bundle = LimiIrLinker.link(listOf(module))
+    val module = LimiIrEngine.compileSource(IrSource.UNTRACKER, loadRealUntrackerSource())
+    val bundle = LimiIrEngine.linkModules(listOf(module))
     return LimiIrRuntime(bundle) to module
   }
 
@@ -269,18 +267,22 @@ class UntrackerIrAdapterTest {
     val realSource = loadRealUntrackerSource()
     // 1. CRLF line endings must produce identical compilation results
     val crlfSource = realSource.replace("\n", "\r\n")
-    val lfModule = UntrackerIrAdapter.compile(realSource)
-    val crlfModule = UntrackerIrAdapter.compile(crlfSource)
+    val lfModule = LimiIrEngine.compileSource(IrSource.UNTRACKER, realSource)
+    val crlfModule = LimiIrEngine.compileSource(IrSource.UNTRACKER, crlfSource)
     assertEquals(lfModule.groups.size, crlfModule.groups.size)
     assertEquals(lfModule.rules.size, crlfModule.rules.size)
 
     // 2. HTML error page / garbage payload returns empty rules without crashing
-    val htmlModule = UntrackerIrAdapter.compile("<html><body>429 Too Many Requests</body></html>")
+    val htmlModule =
+      LimiIrEngine.compileSource(
+        IrSource.UNTRACKER,
+        "<html><body>429 Too Many Requests</body></html>",
+      )
     assertTrue(htmlModule.rules.isEmpty())
     assertTrue(htmlModule.groups.isEmpty())
 
     // 3. Exhaustively verify remaining upstream site rules
-    val runtime = LimiIrRuntime(LimiIrLinker.link(listOf(lfModule)))
+    val runtime = LimiIrRuntime(LimiIrEngine.linkModules(listOf(lfModule)))
     val mask = IrSource.UNTRACKER.mask
 
     assertEquals(

@@ -3,11 +3,6 @@ package personal.limi.ir
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import personal.limi.ir.adapters.BraveIrAdapter
-import personal.limi.ir.adapters.BuiltinIrAdapter
-import personal.limi.ir.adapters.ClearUrlsIrAdapter
-import personal.limi.ir.adapters.FirefoxIrAdapter
-import personal.limi.ir.linker.LimiIrLinker
 import personal.limi.ir.model.IrAction
 import personal.limi.ir.model.IrBundle
 import personal.limi.ir.model.IrConflictPolicy
@@ -23,24 +18,24 @@ class LimiIrLinkerTest {
 
   @Test
   fun deduplicatesIdenticalRulesAcrossSourcesAndCombinesBitmasks() {
+    val utm = LimiIrEngine.compileSource(IrSource.UTM)
     val firefox =
-      FirefoxIrAdapter.compile(
+      compileFirefoxModuleViaRust(
         stripList = setOf("fbclid", "utm_source", "gclid"),
         allowList = emptySet(),
       )
     val braveClean =
-      BraveIrAdapter.compileCleanUrls(
+      compileBraveCleanUrlsViaRust(
         listOf(
           BraveQueryRule(include = listOf("*://*/*"), params = listOf("fbclid", "utm_source")),
         ),
       )
     val braveFilter =
-      BraveIrAdapter.compileQueryFilter(
+      compileBraveQueryFilterViaRust(
         listOf(BraveQueryRule(include = listOf("*://*/*"), params = listOf("fbclid"))),
       )
 
-    val bundle =
-      LimiIrLinker.link(listOf(BuiltinIrAdapter.utmModule, firefox, braveClean, braveFilter))
+    val bundle = LimiIrEngine.linkModules(listOf(utm, firefox, braveClean, braveFilter))
 
     val utmSourceRules =
       bundle.rules.filter {
@@ -67,7 +62,7 @@ class LimiIrLinkerTest {
   @Test
   fun keepsRulesWithDifferentExcludesOrTargetsSeparate() {
     val braveWithExclude =
-      BraveIrAdapter.compileCleanUrls(
+      compileBraveCleanUrlsViaRust(
         listOf(
           BraveQueryRule(
             include = listOf("*://*/*"),
@@ -76,16 +71,16 @@ class LimiIrLinkerTest {
           ),
         ),
       )
-    val firefox = FirefoxIrAdapter.compile(stripList = setOf("fbclid"), allowList = emptySet())
+    val firefox = compileFirefoxModuleViaRust(stripList = setOf("fbclid"), allowList = emptySet())
     val clearUrls =
-      ClearUrlsIrAdapter.compile(
+      compileClearUrlsViaRust(
         ClearUrlsCatalog(
           providers =
             mapOf("globalRules" to ClearUrlsProvider(urlPattern = ".*", rules = listOf("fbclid"))),
         ),
       )
 
-    val bundle = LimiIrLinker.link(listOf(firefox, braveWithExclude, clearUrls))
+    val bundle = LimiIrEngine.linkModules(listOf(firefox, braveWithExclude, clearUrls))
     // 1) Firefox (AnyUrl, no excludes, QUERY)
     // 2) Brave (AnyUrl, excludes=[allowed.example], QUERY)
     // 3) ClearURLs (AnyUrl, no excludes, BOTH)
@@ -95,16 +90,16 @@ class LimiIrLinkerTest {
   @Test
   fun supportsBothPerSourceExactAndExemptionWinsConflictPolicies() {
     val firefox =
-      FirefoxIrAdapter.compile(
+      compileFirefoxModuleViaRust(
         stripList = setOf("fbclid", "gclid"),
         allowList = setOf("googleadservices.com"),
       )
     val braveFilter =
-      BraveIrAdapter.compileQueryFilter(
+      compileBraveQueryFilterViaRust(
         listOf(BraveQueryRule(include = listOf("*://*/*"), params = listOf("fbclid"))),
       )
 
-    val bundle = LimiIrLinker.link(listOf(firefox, braveFilter))
+    val bundle = LimiIrEngine.linkModules(listOf(firefox, braveFilter))
     val runtime = LimiIrRuntime(bundle)
     val activeMask = IrSource.FIREFOX.mask or IrSource.BRAVE_QUERY_FILTER.mask
     val input = "https://www.googleadservices.com/click?fbclid=1&gclid=2&keep=3"
@@ -132,12 +127,16 @@ class LimiIrLinkerTest {
   @Test
   fun declarativeBundleRoundTripsThroughJsonLosslessly() {
     val bundle =
-      LimiIrLinker.link(
+      LimiIrEngine.linkModules(
         listOf(
-          BuiltinIrAdapter.utmModule,
-          BuiltinIrAdapter.utmEnhancedModule,
-          FirefoxIrAdapter.compile(setOf("gclid", "fbclid"), setOf("docs.example.com"), 1700000L),
-          ClearUrlsIrAdapter.compile(
+          LimiIrEngine.compileSource(IrSource.UTM),
+          LimiIrEngine.compileSource(IrSource.UTM_ENHANCED),
+          compileFirefoxModuleViaRust(
+            setOf("gclid", "fbclid"),
+            setOf("docs.example.com"),
+            1700000L,
+          ),
+          compileClearUrlsViaRust(
             ClearUrlsCatalog(
               providers =
                 mapOf(

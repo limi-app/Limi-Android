@@ -25,12 +25,13 @@ import io.ktor.http.encodeURLParameter
 import kotlin.io.encoding.Base64
 import personal.limi.data.rules.RuleConfig
 import personal.limi.ir.LimiIrEngine
-import personal.limi.ir.adapters.BraveIrAdapter
-import personal.limi.ir.adapters.BuiltinIrAdapter
-import personal.limi.ir.adapters.ClearUrlsIrAdapter
-import personal.limi.ir.adapters.FirefoxIrAdapter
-import personal.limi.ir.linker.LimiIrLinker
+import personal.limi.ir.compileBraveCleanUrlsViaRust
+import personal.limi.ir.compileBraveDebounceViaRust
+import personal.limi.ir.compileBraveQueryFilterViaRust
+import personal.limi.ir.compileClearUrlsViaRust
+import personal.limi.ir.compileFirefoxModuleViaRust
 import personal.limi.ir.model.IrConflictPolicy
+import personal.limi.ir.model.IrSource
 import personal.limi.ir.runtime.LimiIrRuntime
 import personal.limi.logic.applyOriginalSchemeStyle
 import personal.limi.logic.ensureUrlScheme
@@ -292,20 +293,20 @@ class LimiIrDifferentialHostApp(private val plantedBug: String?) : TearHostApp {
   companion object {
     private fun buildRuntime(dropExemptions: Boolean): LimiIrRuntime {
       val firefox =
-        FirefoxIrAdapter.compile(
+        compileFirefoxModuleViaRust(
           stripList = DIFF_FIREFOX_STRIP,
           allowList = if (dropExemptions) emptySet() else DIFF_FIREFOX_ALLOW,
         )
       val bundle =
-        LimiIrLinker.link(
+        LimiIrEngine.linkModules(
           listOf(
-            BuiltinIrAdapter.utmModule,
-            BuiltinIrAdapter.utmEnhancedModule,
+            LimiIrEngine.compileSource(IrSource.UTM),
+            LimiIrEngine.compileSource(IrSource.UTM_ENHANCED),
             firefox,
-            BraveIrAdapter.compileCleanUrls(DIFF_BRAVE_CLEAN),
-            BraveIrAdapter.compileQueryFilter(DIFF_BRAVE_FILTER),
-            BraveIrAdapter.compileDebounce(DIFF_BRAVE_DEBOUNCE),
-            ClearUrlsIrAdapter.compile(DIFF_CLEAR_URLS),
+            compileBraveCleanUrlsViaRust(DIFF_BRAVE_CLEAN),
+            compileBraveQueryFilterViaRust(DIFF_BRAVE_FILTER),
+            compileBraveDebounceViaRust(DIFF_BRAVE_DEBOUNCE),
+            compileClearUrlsViaRust(DIFF_CLEAR_URLS),
           ),
         )
       return LimiIrRuntime(bundle)

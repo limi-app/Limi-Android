@@ -27,13 +27,11 @@ import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
 import personal.limi.data.rules.RuleConfig
 import personal.limi.ir.LimiIrEngine
-import personal.limi.ir.adapters.BraveIrAdapter
-import personal.limi.ir.adapters.BuiltinIrAdapter
-import personal.limi.ir.adapters.ClearUrlsIrAdapter
-import personal.limi.ir.adapters.FirefoxIrAdapter
-import personal.limi.ir.adapters.UntrackerIrAdapter
-import personal.limi.ir.adapters.UntrackerSourceRule
-import personal.limi.ir.linker.LimiIrLinker
+import personal.limi.ir.compileBraveCleanUrlsViaRust
+import personal.limi.ir.compileBraveDebounceViaRust
+import personal.limi.ir.compileBraveQueryFilterViaRust
+import personal.limi.ir.compileClearUrlsViaRust
+import personal.limi.ir.compileFirefoxModuleViaRust
 import personal.limi.ir.model.IrSource
 import personal.limi.ir.model.RuleOverrides
 import personal.limi.ir.runtime.LimiIrRuntime
@@ -92,35 +90,34 @@ private val CLEAR_URLS_CATALOG =
       ),
   )
 
-private val UNTRACKER_RULES =
-  listOf(
-    UntrackerSourceRule(
-      id = UNTRACKER_BILIBILI_GROUP_ID,
+private val UNTRACKER_KOTLIN_SNIPPET =
+  """
+  Rule(
+      id = "$UNTRACKER_BILIBILI_GROUP_ID",
       name = "Bilibili",
       description = "Remove tracking for Bilibili",
-      script =
-        """
-        if ($.matches(url, '.+\\.bilibili\\.com')) {
-            url = $.retainQueryParameters(url, 'business_id|business_type|itemsId|lottery_id|p|start_progress|t');
-            return $.removeQueryParameters(url, 'p', '1');
-        }
-        """
-          .trimIndent(),
-    ),
+      script = ${"\"\"\""}
+          if (${'$'}.matches(url, '.+\\.bilibili\\.com')) {
+              url = ${'$'}.retainQueryParameters(url, 'business_id|business_type|itemsId|lottery_id|p|start_progress|t');
+              return ${'$'}.removeQueryParameters(url, 'p', '1');
+          }
+      ${"\"\"\""}
   )
+  """
+    .trimIndent()
 
 private val PIPELINE_IR_RUNTIME: LimiIrRuntime by lazy {
   val bundle =
-    LimiIrLinker.link(
+    LimiIrEngine.linkModules(
       listOf(
-        BuiltinIrAdapter.utmModule,
-        BuiltinIrAdapter.utmEnhancedModule,
-        FirefoxIrAdapter.compile(FIREFOX_STRIP_LIST, FIREFOX_ALLOW_LIST),
-        BraveIrAdapter.compileCleanUrls(BRAVE_CLEAN_URLS_RULES),
-        BraveIrAdapter.compileDebounce(BRAVE_DEBOUNCE_RULES),
-        BraveIrAdapter.compileQueryFilter(BRAVE_QUERY_FILTER_RULES),
-        ClearUrlsIrAdapter.compile(CLEAR_URLS_CATALOG),
-        UntrackerIrAdapter.compileRules(UNTRACKER_RULES),
+        LimiIrEngine.compileSource(IrSource.UTM),
+        LimiIrEngine.compileSource(IrSource.UTM_ENHANCED),
+        compileFirefoxModuleViaRust(FIREFOX_STRIP_LIST, FIREFOX_ALLOW_LIST),
+        compileBraveCleanUrlsViaRust(BRAVE_CLEAN_URLS_RULES),
+        compileBraveDebounceViaRust(BRAVE_DEBOUNCE_RULES),
+        compileBraveQueryFilterViaRust(BRAVE_QUERY_FILTER_RULES),
+        compileClearUrlsViaRust(CLEAR_URLS_CATALOG),
+        LimiIrEngine.compileSource(IrSource.UNTRACKER, UNTRACKER_KOTLIN_SNIPPET),
       ),
     )
   LimiIrRuntime(bundle)

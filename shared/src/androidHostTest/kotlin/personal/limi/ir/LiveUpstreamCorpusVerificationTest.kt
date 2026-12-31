@@ -9,12 +9,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import personal.limi.ir.adapters.BraveIrAdapter
-import personal.limi.ir.adapters.BuiltinIrAdapter
-import personal.limi.ir.adapters.ClearUrlsIrAdapter
-import personal.limi.ir.adapters.FirefoxIrAdapter
-import personal.limi.ir.adapters.UntrackerIrAdapter
-import personal.limi.ir.linker.LimiIrLinker
 import personal.limi.ir.model.IrSource
 import personal.limi.ir.runtime.LimiIrRuntime
 import personal.limi.logic.rules.cloud.brave.parseCleanUrls
@@ -68,21 +62,21 @@ class LiveUpstreamCorpusVerificationTest {
     val braveFilter = parseQueryFilter(braveFilterRaw)
     val clearUrls = parseClearUrls(clearUrlsRaw)
 
-    // 3. Compile + link + index into LimiIrRuntime and measure real cold latency
+    // 3. Compile + link + index into Rust LimiIrRuntime and measure real cold latency
     val (runtime, compileDuration) =
       measureTimedValue {
-        val modules =
-          listOf(
-            BuiltinIrAdapter.utmModule,
-            BuiltinIrAdapter.utmEnhancedModule,
-            FirefoxIrAdapter.compile(firefoxData),
-            BraveIrAdapter.compileCleanUrls(braveClean),
-            BraveIrAdapter.compileDebounce(braveDebounce),
-            BraveIrAdapter.compileQueryFilter(braveFilter),
-            ClearUrlsIrAdapter.compile(clearUrls),
-            UntrackerIrAdapter.compile(untrackerRaw),
+        val bundle =
+          LimiIrEngine.compileBundle(
+            IrSourceInputs(
+              firefoxJson = firefoxRaw,
+              braveCleanUrlsRaw = braveCleanRaw,
+              braveDebounceRaw = braveDebounceRaw,
+              braveQueryFilterRaw = braveFilterRaw,
+              clearUrlsRaw = clearUrlsRaw,
+              untrackerRaw = untrackerRaw,
+            ),
           )
-        LimiIrRuntime(LimiIrLinker.link(modules))
+        LimiIrRuntime(bundle)
       }
 
     val rawTotal = runtime.bundle.modules.values.sumOf { it.rawRuleCount }
@@ -173,11 +167,26 @@ class LiveUpstreamCorpusVerificationTest {
           },
       )
 
+    // Compare semantic URL components because Rust Limi-IR preserves untouched raw query syntax
+    // (e.g. `__cft__[0]=1`) losslessly while legacy Ktor URLBuilder re-encodes `[` / `]` as
+    // `%5B` / `%5D`.
+    fun sameUrl(legacy: String, ir: String): Boolean {
+      if (legacy == ir) return true
+      val a = Url(legacy)
+      val b = Url(ir)
+      return a.protocol == b.protocol &&
+        a.host.equals(b.host, ignoreCase = true) &&
+        a.port == b.port &&
+        a.encodedPath == b.encodedPath &&
+        a.parameters.entries() == b.parameters.entries() &&
+        a.encodedFragment == b.encodedFragment
+    }
+
     val mismatches = mutableListOf<String>()
     for ((sourceName, checkFn) in perSourceChecks) {
       for (u in realWorldUrls) {
         val (legacy, ir) = checkFn(u)
-        if (legacy != ir) {
+        if (!sameUrl(legacy, ir)) {
           mismatches += "[$sourceName] $u\n  legacy=$legacy\n  ir    =$ir"
         }
       }
@@ -206,7 +215,7 @@ class LiveUpstreamCorpusVerificationTest {
     for (u in realWorldUrls) {
       val legacy = runLegacySix(u)
       val ir = runtime.cleanUrlSync(u, sixMask).cleanedUrl
-      if (legacy != ir) {
+      if (!sameUrl(legacy, ir)) {
         mismatches += "[COMBINED-6] $u\n  legacy=$legacy\n  ir    =$ir"
       }
     }
