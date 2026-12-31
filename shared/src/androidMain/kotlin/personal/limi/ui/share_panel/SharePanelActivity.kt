@@ -8,11 +8,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import personal.limi.theme.LimiTheme
+import personal.limi.utils.scanQRCodeFromImageUri
 
 class SharePanelActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,11 +32,16 @@ class SharePanelActivity : ComponentActivity() {
       ) {
         LimiTheme {
           val viewModel: SharePanelViewModel = viewModel()
-          if (!sharedText.isNullOrBlank()) {
-            viewModel.initializeWithText(sharedText)
-          } else if (sharedImageUri != null) {
-            viewModel.initializeWithImage(this@SharePanelActivity, sharedImageUri)
-          } else if (!isLaunchedFromShare) viewModel.initializeWithText(isEditingMode = true)
+          LaunchedEffect(sharedText, sharedImageUri, isLaunchedFromShare) {
+            when {
+              !sharedText.isNullOrBlank() -> viewModel.initializeWithText(sharedText)
+              sharedImageUri != null ->
+                viewModel.initializeWithImage {
+                  scanQRCodeFromImageUri(this@SharePanelActivity, sharedImageUri)
+                }
+              !isLaunchedFromShare -> viewModel.initializeWithText(isEditingMode = true)
+            }
+          }
           SharePanel(viewModel, onActivityClose = { finish() })
         }
       }

@@ -9,6 +9,7 @@ val ALL_LIMI_TEAR_TESTS: List<TearTest<*>> =
     LimiRulePipelineTearTest(),
     LimiExtractRedirectTearTest(),
     LimiCloudAdaptersTearTest(),
+    LimiIrDifferentialTearTest(),
   )
 
 /**

@@ -4,9 +4,13 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.Url
 import io.ktor.http.authority
+import io.ktor.http.contentLength
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
+import personal.limi.ir.runtime.IrNetworkResolver
 import personal.limi.logic.ensureUrlScheme
 import personal.limi.logic.hasUrlScheme
 
@@ -14,6 +18,62 @@ private const val MAX_REDIRECTS = 10
 private const val REDIRECT_CONNECT_TIMEOUT_MS = 8_000L
 private const val REDIRECT_SOCKET_TIMEOUT_MS = 10_000L
 private const val REDIRECT_REQUEST_TIMEOUT_MS = 12_000L
+private const val MAX_BODY_BYTES = 512 * 1024L
+private const val MAX_BODY_CHARS = 256 * 1024
+
+/**
+ * Ktor-backed [IrNetworkResolver] used by [personal.limi.ir.runtime.LimiIrRuntime] for short links.
+ */
+object KtorIrNetworkResolver : IrNetworkResolver {
+  private val manualRedirectClient by lazy {
+    HttpClient(CIO) {
+      followRedirects = false
+      expectSuccess = false
+      install(HttpTimeout) {
+        requestTimeoutMillis = REDIRECT_REQUEST_TIMEOUT_MS
+        connectTimeoutMillis = REDIRECT_CONNECT_TIMEOUT_MS
+        socketTimeoutMillis = REDIRECT_SOCKET_TIMEOUT_MS
+      }
+    }
+  }
+
+  private val bodyFetchClient by lazy {
+    HttpClient(CIO) {
+      followRedirects = true
+      expectSuccess = false
+      install(HttpTimeout) {
+        requestTimeoutMillis = REDIRECT_REQUEST_TIMEOUT_MS
+        connectTimeoutMillis = REDIRECT_CONNECT_TIMEOUT_MS
+        socketTimeoutMillis = REDIRECT_SOCKET_TIMEOUT_MS
+      }
+    }
+  }
+
+  override suspend fun fetchRedirectLocation(url: Url): String? {
+    return try {
+      val response = manualRedirectClient.get(url)
+      if (response.status.value in 300..399) response.headers["Location"] else null
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  override suspend fun fetchBodyText(url: Url): String? {
+    return try {
+      val response = bodyFetchClient.get(url)
+      if (!response.status.isSuccess()) return null
+      val length = response.contentLength()
+      if (length != null && length > MAX_BODY_BYTES) return null
+      response.bodyAsText().take(MAX_BODY_CHARS)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
+    }
+  }
+}
 
 /** 获取重定向的 url */
 suspend fun getRedirectsUrl(url: Url): Url {

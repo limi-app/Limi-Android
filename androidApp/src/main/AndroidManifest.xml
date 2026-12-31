@@ -12,7 +12,8 @@
         android:theme="@style/Theme.Limi">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
@@ -37,6 +38,9 @@
         </activity>
 
         <activity android:name=".ui.HistoryDetailActivity" />
+        <activity
+            android:name=".ui.RuleGroupActivity"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.OSSLicenseMenuActivity" />
         <activity android:name=".ui.OSSLicenseActivity" />
     </application>

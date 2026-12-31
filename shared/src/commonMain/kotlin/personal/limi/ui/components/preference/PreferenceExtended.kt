@@ -16,13 +16,13 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,7 +30,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -97,6 +96,7 @@ fun PreferenceLazyScope.navigation(
 }
 
 // 2. 开关 (Switch)
+// 当提供 [onClick] 时采用双目标布局：点击左侧内容区域触发 [onClick]，右侧 Switch 独立切换开关状态。
 fun PreferenceLazyScope.switch(
   title: String,
   checked: Boolean,
@@ -104,6 +104,7 @@ fun PreferenceLazyScope.switch(
   summary: String? = null,
   icon: ImageVector? = null,
   enabled: Boolean = true,
+  onClick: (() -> Unit)? = null,
   key: Any? = null,
 ) {
   item(key = key) { shape ->
@@ -113,13 +114,28 @@ fun PreferenceLazyScope.switch(
       summary = summary,
       icon = icon,
       enabled = enabled,
-      onClick = { onCheckedChange(!checked) },
+      onClick = onClick ?: { onCheckedChange(!checked) },
       trailingContent = {
-        Switch(
-          checked = checked,
-          onCheckedChange = null, // 点击事件交由 Cell 处理
-          enabled = enabled,
-        )
+        if (onClick != null) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            VerticalDivider(
+              modifier = Modifier.height(28.dp),
+              color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+              checked = checked,
+              onCheckedChange = onCheckedChange,
+              enabled = enabled,
+            )
+          }
+        } else {
+          Switch(
+            checked = checked,
+            onCheckedChange = null, // 点击事件交由 Cell 处理
+            enabled = enabled,
+          )
+        }
       },
     )
   }
@@ -175,20 +191,19 @@ fun PreferenceLazyScope.input(
           )
         }
         Spacer(modifier = Modifier.height(12.dp))
-        OutlinedTextField(
+        val inputContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        TextField(
           state = textFieldState,
           placeholder = { Text(placeholder) },
-          labelPosition = TextFieldLabelPosition.Inside(),
-          shape = OutlinedTextFieldDefaults.roundedShape,
+          shape = TextFieldDefaults.roundedShape,
+          colors =
+            TextFieldDefaults.tonalColors()
+              .copy(
+                focusedContainerColor = inputContainerColor,
+                unfocusedContainerColor = inputContainerColor,
+              ),
           modifier = Modifier.weight(0.6f).fillMaxWidth(),
           lineLimits = TextFieldLineLimits.SingleLine,
-          colors =
-            OutlinedTextFieldDefaults.tonalColors()
-              .copy(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-              ),
         )
       }
     }

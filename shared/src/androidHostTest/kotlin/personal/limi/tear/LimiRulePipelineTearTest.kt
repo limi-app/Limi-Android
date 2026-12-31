@@ -26,22 +26,23 @@ import dev.tear.host.wire.TestInfo
 import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
 import personal.limi.data.rules.RuleConfig
-import personal.limi.logic.applyOriginalSchemeStyle
+import personal.limi.ir.LimiIrEngine
+import personal.limi.ir.adapters.BraveIrAdapter
+import personal.limi.ir.adapters.BuiltinIrAdapter
+import personal.limi.ir.adapters.ClearUrlsIrAdapter
+import personal.limi.ir.adapters.FirefoxIrAdapter
+import personal.limi.ir.adapters.UntrackerIrAdapter
+import personal.limi.ir.adapters.UntrackerSourceRule
+import personal.limi.ir.linker.LimiIrLinker
+import personal.limi.ir.model.IrSource
+import personal.limi.ir.model.RuleOverrides
+import personal.limi.ir.runtime.LimiIrRuntime
 import personal.limi.logic.ensureUrlScheme
 import personal.limi.logic.hasUrlScheme
-import personal.limi.logic.rules.bilibili.bilibiliNoParamsTargetHost
-import personal.limi.logic.rules.bilibili.processBilibiliNoParamsUrl
 import personal.limi.logic.rules.cloud.brave.BraveQueryRule
 import personal.limi.logic.rules.cloud.brave.DebounceRule
-import personal.limi.logic.rules.cloud.brave.processCleanUrls
-import personal.limi.logic.rules.cloud.brave.processDebounce
-import personal.limi.logic.rules.cloud.brave.processQueryFilter
 import personal.limi.logic.rules.cloud.clearurlsxyz.ClearUrlsCatalog
 import personal.limi.logic.rules.cloud.clearurlsxyz.ClearUrlsProvider
-import personal.limi.logic.rules.cloud.clearurlsxyz.processClearUrls
-import personal.limi.logic.rules.cloud.firefox.processQueryStripping
-import personal.limi.logic.rules.common.processUTMParams
-import personal.limi.logic.rules.common.processUTMParamsEnhanced
 import personal.limi.utils.extractUrlList
 import personal.limi.utils.replaceExtractedUrls
 
@@ -50,6 +51,8 @@ const val LIMI_PLANTED_BUG: String = "incognito-leak"
 
 private val FIREFOX_STRIP_LIST = setOf("gclid", "fbclid", "mkt_tok")
 private val FIREFOX_ALLOW_LIST = setOf("googleadservices.com")
+
+private const val UNTRACKER_BILIBILI_GROUP_ID = "7edf803f-c165-46ef-b4d1-b8cbc6b5cb65"
 
 private val BRAVE_CLEAN_URLS_RULES =
   listOf(
@@ -89,16 +92,52 @@ private val CLEAR_URLS_CATALOG =
       ),
   )
 
-/** Pure deterministic snapshot of [RuleConfig] + incognito setting and recorded history entries. */
+private val UNTRACKER_RULES =
+  listOf(
+    UntrackerSourceRule(
+      id = UNTRACKER_BILIBILI_GROUP_ID,
+      name = "Bilibili",
+      description = "Remove tracking for Bilibili",
+      script =
+        """
+        if ($.matches(url, '.+\\.bilibili\\.com')) {
+            url = $.retainQueryParameters(url, 'business_id|business_type|itemsId|lottery_id|p|start_progress|t');
+            return $.removeQueryParameters(url, 'p', '1');
+        }
+        """
+          .trimIndent(),
+    ),
+  )
+
+private val PIPELINE_IR_RUNTIME: LimiIrRuntime by lazy {
+  val bundle =
+    LimiIrLinker.link(
+      listOf(
+        BuiltinIrAdapter.utmModule,
+        BuiltinIrAdapter.utmEnhancedModule,
+        FirefoxIrAdapter.compile(FIREFOX_STRIP_LIST, FIREFOX_ALLOW_LIST),
+        BraveIrAdapter.compileCleanUrls(BRAVE_CLEAN_URLS_RULES),
+        BraveIrAdapter.compileDebounce(BRAVE_DEBOUNCE_RULES),
+        BraveIrAdapter.compileQueryFilter(BRAVE_QUERY_FILTER_RULES),
+        ClearUrlsIrAdapter.compile(CLEAR_URLS_CATALOG),
+        UntrackerIrAdapter.compileRules(UNTRACKER_RULES),
+      ),
+    )
+  LimiIrRuntime(bundle)
+}
+
+/** Pure deterministic snapshot of [RuleConfig], granular [RuleOverrides], incognito & history. */
 data class PipelineOracleState(
   var utmParams: Boolean = true,
   var utmParamsEnhanced: Boolean = false,
-  var bilibili: Boolean = true,
   var firefoxQueryStripping: Boolean = false,
   var braveCleanUrls: Boolean = false,
   var braveDebounce: Boolean = false,
   var braveQueryFilter: Boolean = false,
   var clearUrls: Boolean = false,
+  var untracker: Boolean = true,
+  var clearUrlsGlobalEnabled: Boolean = true,
+  var untrackerBilibiliEnabled: Boolean = true,
   var incognitoMode: Boolean = false,
   var expectedHistoryCount: Int = 0,
 ) {
@@ -106,45 +145,63 @@ data class PipelineOracleState(
     RuleConfig(
       UTMParams = utmParams,
       UTMParamsEnhanced = utmParamsEnhanced,
-      bilibili = bilibili,
       firefoxQueryStripping = firefoxQueryStripping,
       braveCleanUrls = braveCleanUrls,
       braveDebounce = braveDebounce,
       braveQueryFilter = braveQueryFilter,
       clearUrls = clearUrls,
+      untracker = untracker,
     )
+
+  fun toOverrides(): RuleOverrides =
+    RuleOverrides()
+      .withGroupEnabled(
+        sourceId = IrSource.CLEAR_URLS.id,
+        groupKey = "globalRules",
+        defaultEnabled = true,
+        enabled = clearUrlsGlobalEnabled,
+      )
+      .withGroupEnabled(
+        sourceId = IrSource.UNTRACKER.id,
+        groupKey = UNTRACKER_BILIBILI_GROUP_ID,
+        defaultEnabled = true,
+        enabled = untrackerBilibiliEnabled,
+      )
 
   fun applyToggle(rule: String, enabled: Boolean) {
     when (rule) {
       "utm" -> utmParams = enabled
       "utmEnhanced" -> utmParamsEnhanced = enabled
-      "bilibili" -> bilibili = enabled
       "firefox" -> firefoxQueryStripping = enabled
       "braveCleanUrls" -> braveCleanUrls = enabled
       "braveDebounce" -> braveDebounce = enabled
       "braveQueryFilter" -> braveQueryFilter = enabled
       "clearUrls" -> clearUrls = enabled
+      "untracker" -> untracker = enabled
+      "group:clearUrlsGlobal" -> clearUrlsGlobalEnabled = enabled
+      "group:untrackerBilibili" -> untrackerBilibiliEnabled = enabled
       "incognito" -> incognitoMode = enabled
     }
   }
 }
 
 /**
- * Local Tear host wrapping Limi's real URL extraction and multi-layer cleaning rules (without
- * network or Android storage dependencies so every trial is 100% deterministic and fast).
+ * Local Tear host wrapping Limi's real URL extraction and Limi IR multi-source cleaning pipeline
+ * (without network or Android storage dependencies so every trial is 100% deterministic and fast).
  */
 class LimiPipelineHostApp(private val plantedBug: String?) : TearHostApp {
   private var config =
     RuleConfig(
       UTMParams = true,
       UTMParamsEnhanced = false,
-      bilibili = true,
       firefoxQueryStripping = false,
       braveCleanUrls = false,
       braveDebounce = false,
       braveQueryFilter = false,
       clearUrls = false,
+      untracker = true,
     )
+  private var overrides = RuleOverrides()
   private var incognitoMode = false
   private val history = mutableListOf<Pair<String, String>>()
 
@@ -155,34 +212,13 @@ class LimiPipelineHostApp(private val plantedBug: String?) : TearHostApp {
   fun isIncognito(): Boolean = incognitoMode
 
   fun cleanUrlDeterministic(urlString: String): String {
-    val hadScheme = hasUrlScheme(urlString)
-    var finalUrl = Url(ensureUrlScheme(urlString))
-
-    if (config.braveDebounce) {
-      finalUrl = processDebounce(finalUrl, BRAVE_DEBOUNCE_RULES) ?: finalUrl
-    }
-
-    if (config.bilibili && finalUrl.host.lowercase() in bilibiliNoParamsTargetHost) {
-      finalUrl = processBilibiliNoParamsUrl(finalUrl)
-    }
-
-    if (config.UTMParams) finalUrl = processUTMParams(finalUrl)
-    if (config.UTMParamsEnhanced) finalUrl = processUTMParamsEnhanced(finalUrl)
-    if (config.firefoxQueryStripping) {
-      finalUrl = processQueryStripping(finalUrl, FIREFOX_STRIP_LIST, FIREFOX_ALLOW_LIST)
-    }
-    if (config.braveCleanUrls) {
-      finalUrl = processCleanUrls(finalUrl, BRAVE_CLEAN_URLS_RULES)
-    }
-    if (config.braveQueryFilter) {
-      finalUrl = processQueryFilter(finalUrl, BRAVE_QUERY_FILTER_RULES)
-    }
-    if (config.clearUrls) {
-      finalUrl = processClearUrls(finalUrl, CLEAR_URLS_CATALOG)
-    }
-
-    val finalUrlString = finalUrl.toString()
-    return applyOriginalSchemeStyle(finalUrlString, hadScheme).ifEmpty { urlString }
+    val activeMask = LimiIrEngine.activeMaskFromConfig(config)
+    return PIPELINE_IR_RUNTIME.cleanUrlSync(
+        urlString = urlString,
+        activeMask = activeMask,
+        overrides = overrides,
+      )
+      .cleanedUrl
   }
 
   override fun act(action: JsonValue): JsonValue {
@@ -249,12 +285,12 @@ class LimiPipelineHostApp(private val plantedBug: String?) : TearHostApp {
     jsonObj(
       "utm" to jsonBool(config.UTMParams),
       "utmEnhanced" to jsonBool(config.UTMParamsEnhanced),
-      "bilibili" to jsonBool(config.bilibili),
       "firefox" to jsonBool(config.firefoxQueryStripping),
       "braveCleanUrls" to jsonBool(config.braveCleanUrls),
       "braveDebounce" to jsonBool(config.braveDebounce),
       "braveQueryFilter" to jsonBool(config.braveQueryFilter),
       "clearUrls" to jsonBool(config.clearUrls),
+      "untracker" to jsonBool(config.untracker),
       "incognito" to jsonBool(incognitoMode),
       "historyCount" to jsonInt(history.size),
     )
@@ -263,12 +299,28 @@ class LimiPipelineHostApp(private val plantedBug: String?) : TearHostApp {
     when (rule) {
       "utm" -> config = config.copy(UTMParams = enabled)
       "utmEnhanced" -> config = config.copy(UTMParamsEnhanced = enabled)
-      "bilibili" -> config = config.copy(bilibili = enabled)
       "firefox" -> config = config.copy(firefoxQueryStripping = enabled)
       "braveCleanUrls" -> config = config.copy(braveCleanUrls = enabled)
       "braveDebounce" -> config = config.copy(braveDebounce = enabled)
       "braveQueryFilter" -> config = config.copy(braveQueryFilter = enabled)
       "clearUrls" -> config = config.copy(clearUrls = enabled)
+      "untracker" -> config = config.copy(untracker = enabled)
+      "group:clearUrlsGlobal" ->
+        overrides =
+          overrides.withGroupEnabled(
+            sourceId = IrSource.CLEAR_URLS.id,
+            groupKey = "globalRules",
+            defaultEnabled = true,
+            enabled = enabled,
+          )
+      "group:untrackerBilibili" ->
+        overrides =
+          overrides.withGroupEnabled(
+            sourceId = IrSource.UNTRACKER.id,
+            groupKey = UNTRACKER_BILIBILI_GROUP_ID,
+            defaultEnabled = true,
+            enabled = enabled,
+          )
       "incognito" -> incognitoMode = enabled
       else -> throw IllegalArgumentException("unknown rule: $rule")
     }
@@ -341,12 +393,14 @@ private val RULE_NAMES =
   listOf(
     "utm",
     "utmEnhanced",
-    "bilibili",
     "firefox",
     "braveCleanUrls",
     "braveDebounce",
     "braveQueryFilter",
     "clearUrls",
+    "untracker",
+    "group:clearUrlsGlobal",
+    "group:untrackerBilibili",
     "incognito",
   )
 
@@ -403,15 +457,15 @@ private fun extractTextGen() =
   )
 
 /**
- * Anomaly Tear model test for Limi's URL extraction, multi-layer rule cleaning pipeline, and
- * incognito history invariants.
+ * Anomaly Tear model test for Limi's URL extraction, Limi IR multi-source cleaning pipeline,
+ * granular rule-group overrides, and incognito history invariants.
  */
 class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
   override fun info(): TestInfo =
     TestInfo(
       id = LIMI_TEAR_TEST_ID,
       description =
-        "Limi URL extraction, multi-layer cleaning rule pipeline, and incognito history invariants",
+        "Limi URL extraction, Limi IR multi-source cleaning pipeline, granular group overrides, and incognito invariants",
       maxSteps = 12,
       bug = LIMI_PLANTED_BUG,
       hosts = listOf("pipeline"),
@@ -426,12 +480,14 @@ class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
     jsonObj(
       "utm" to jsonBool(state.utmParams),
       "utmEnhanced" to jsonBool(state.utmParamsEnhanced),
-      "bilibili" to jsonBool(state.bilibili),
       "firefox" to jsonBool(state.firefoxQueryStripping),
       "braveCleanUrls" to jsonBool(state.braveCleanUrls),
       "braveDebounce" to jsonBool(state.braveDebounce),
       "braveQueryFilter" to jsonBool(state.braveQueryFilter),
       "clearUrls" to jsonBool(state.clearUrls),
+      "untracker" to jsonBool(state.untracker),
+      "clearUrlsGlobalEnabled" to jsonBool(state.clearUrlsGlobalEnabled),
+      "untrackerBilibiliEnabled" to jsonBool(state.untrackerBilibiliEnabled),
       "incognito" to jsonBool(state.incognitoMode),
       "expectedHistoryCount" to jsonInt(state.expectedHistoryCount),
     )
@@ -481,7 +537,7 @@ class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
           cleaned = cleaned,
           cleanedTwice = cleanedTwice,
           actionObj = actionObj,
-          config = w.state.toRuleConfig(),
+          state = w.state,
         )
       }
 
@@ -537,6 +593,8 @@ class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
     if (w.state.incognitoMode) w.collect("incognito-active")
     if (w.state.braveDebounce) w.collect("debounce-enabled")
     if (w.state.clearUrls) w.collect("clearurls-enabled")
+    if (w.state.untracker) w.collect("untracker-enabled")
+    if (!w.state.untrackerBilibiliEnabled) w.collect("bilibili-group-disabled")
     if (app.historyCount() > 0) w.collect("history-recorded")
   }
 
@@ -545,8 +603,10 @@ class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
     cleaned: String,
     cleanedTwice: String,
     actionObj: JsonObject,
-    config: RuleConfig,
+    state: PipelineOracleState,
   ) {
+    val config = state.toRuleConfig()
+
     // 1. Idempotence
     expect(cleanedTwice, "idempotent").toEqual(jsonStr(cleaned))
 
@@ -586,17 +646,11 @@ class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
       )
     }
 
-    // If still on redirect wrapper (debounce off), inner URL is encoded inside ?url= so only check
-    // outer URL invariants.
     if (host == "go.skimresources.com") return
 
     // 4. Active tracking-parameter stripping invariants
     if (config.UTMParams) {
-      assertCond(
-        "utm_source" !in paramNames,
-        "utm-stripped",
-        "utm_source survived in '$cleaned'",
-      )
+      assertCond("utm_source" !in paramNames, "utm-stripped", "utm_source survived in '$cleaned'")
     }
     if (config.UTMParamsEnhanced) {
       assertCond(
@@ -626,17 +680,13 @@ class LimiRulePipelineTearTest : TearTest<PipelineOracleState> {
         "fbclid survived in '$cleaned'",
       )
     }
-    if (config.clearUrls) {
-      assertCond(
-        "yclid" !in paramNames,
-        "clearurls-stripped",
-        "yclid survived in '$cleaned'",
-      )
+    if (config.clearUrls && state.clearUrlsGlobalEnabled) {
+      assertCond("yclid" !in paramNames, "clearurls-stripped", "yclid survived in '$cleaned'")
     }
-    if (config.bilibili && host in bilibiliNoParamsTargetHost) {
+    if (config.untracker && state.untrackerBilibiliEnabled && host == "www.bilibili.com") {
       assertCond(
         "spm_id_from" !in paramNames && parsed.parameters["p"] != "1",
-        "bilibili-stripped",
+        "untracker-bilibili-stripped",
         "bilibili tracking param survived in '$cleaned'",
       )
     }

@@ -39,13 +39,23 @@ class LimiTearHostTest {
     assertTrue("describe ok: $reply", reply.isOk())
     val result = reply["result"] as JsonObject
     val tests = (result["tests"] as JsonArray).items.map { it as JsonObject }
-    assertEquals(3, tests.size)
+    assertEquals(4, tests.size)
     assertEquals(
-      listOf(LIMI_TEAR_TEST_ID, LIMI_EXTRACT_REDIRECT_TEST_ID, LIMI_CLOUD_ADAPTERS_TEST_ID),
+      listOf(
+        LIMI_TEAR_TEST_ID,
+        LIMI_EXTRACT_REDIRECT_TEST_ID,
+        LIMI_CLOUD_ADAPTERS_TEST_ID,
+        LIMI_IR_DIFF_TEST_ID,
+      ),
       tests.map { it.text("id") },
     )
     assertEquals(
-      listOf(LIMI_PLANTED_BUG, LIMI_EXTRACT_PLANTED_BUG, LIMI_CLOUD_ADAPTERS_PLANTED_BUG),
+      listOf(
+        LIMI_PLANTED_BUG,
+        LIMI_EXTRACT_PLANTED_BUG,
+        LIMI_CLOUD_ADAPTERS_PLANTED_BUG,
+        LIMI_IR_DIFF_PLANTED_BUG,
+      ),
       tests.map { it.text("bug") },
     )
   }
@@ -230,6 +240,46 @@ class LimiTearHostTest {
     assertEquals("assert", error.text("kind"))
     val failure = error["failure"] as JsonObject
     assertEquals("debounce-rejects-unsafe-scheme", failure.text("name"))
+  }
+
+  @Test
+  fun irDifferentialCleanSequencePassesAndPlantedBugFails() {
+    val compareOnExemptHost =
+      jsonObj(
+        "kind" to jsonStr("compareUrl"),
+        "scheme" to jsonStr("https://"),
+        "host" to jsonStr("www.googleadservices.com"),
+        "path" to jsonStr("/article"),
+        "wrapper" to jsonStr("none"),
+        "includeFragment" to jsonBool(true),
+        "uppercase" to jsonBool(false),
+      )
+
+    val cleanFrames = Frames()
+    val openClean = cleanFrames.open(testId = LIMI_IR_DIFF_TEST_ID, node = "diff", bug = null)
+    val actClean = cleanFrames.act("diff", compareOnExemptHost)
+    val replyClean = cleanFrames.reply("diff")
+    val checkClean = cleanFrames.check()
+    val closeClean = cleanFrames.close()
+
+    val cleanReplies = serve(cleanFrames)
+    for (id in listOf(openClean, actClean, replyClean, checkClean, closeClean)) {
+      assertTrue("frame $id should succeed: ${cleanReplies[id]}", cleanReplies.getValue(id).isOk())
+    }
+
+    val bugFrames = Frames()
+    bugFrames.open(testId = LIMI_IR_DIFF_TEST_ID, node = "diff", bug = LIMI_IR_DIFF_PLANTED_BUG)
+    bugFrames.act("diff", compareOnExemptHost)
+    val replyBug = bugFrames.reply("diff")
+    bugFrames.close()
+
+    val bugReplies = serve(bugFrames)
+    val failedReply = bugReplies.getValue(replyBug)
+    assertFalse("planted bug must fail: $failedReply", failedReply.isOk())
+    val error = failedReply["error"] as JsonObject
+    assertEquals("assert", error.text("kind"))
+    val failure = error["failure"] as JsonObject
+    assertEquals("ir-matches-legacy", failure.text("name"))
   }
 
   private fun toggleAction(rule: String, enabled: Boolean): JsonObject =
