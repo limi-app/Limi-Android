@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.regex.Pattern
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
@@ -91,7 +92,7 @@ kotlin {
       implementation(libs.kotlinx.coroutines.play.services)
       implementation(libs.androidx.browser)
       implementation(libs.barcode.scanning)
-      implementation(libs.limi.ir.android)
+      implementation(libs.limi.ir.android.get().let { "${it.group}:${it.name}:${it.version}@aar" })
     }
     commonTest.dependencies {
       implementation(libs.kotlin.test)
@@ -113,6 +114,9 @@ room {
 }
 
 aboutLibraries {
+  library {
+    exclusionPatterns.add(Pattern.compile("personal\\.limi:.*"))
+  }
   export {
     outputPath = file("src/commonMain/composeResources/files/aboutlibraries.json")
   }
