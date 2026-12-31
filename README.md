@@ -28,3 +28,14 @@
 - 规则来源：https://rules1.clearurls.xyz/data.minify.json
 - 项目主页：https://clearurls.xyz
 - GNU Lesser General Public License v3.0：https://gitlab.com/ClearURLs/ClearUrls/-/blob/master/LICENSE
+
+### Untracker App
+
+- 规则来源：https://raw.githubusercontent.com/zhanghai/Untracker/master/app/src/main/java/me/zhanghai/android/untracker/BuiltinRuleList.kt
+- 项目主页：https://github.com/zhanghai/Untracker
+- Apache License 2.0：https://github.com/zhanghai/Untracker/blob/master/LICENSE
+
+### Limi-IR
+
+- 规则编译与清理核心运行时：https://github.com/limi-app/Limi-IR
+- Apache License 2.0
