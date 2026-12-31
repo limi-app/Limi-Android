@@ -1,14 +1,9 @@
 package personal.limi.ir
 
 import kotlin.concurrent.Volatile
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import personal.limi.data.rules.RuleConfig
-import personal.limi.ir.adapters.BraveIrAdapter
-import personal.limi.ir.adapters.BuiltinIrAdapter
-import personal.limi.ir.adapters.ClearUrlsIrAdapter
-import personal.limi.ir.adapters.FirefoxIrAdapter
-import personal.limi.ir.adapters.UntrackerIrAdapter
-import personal.limi.ir.adapters.UntrackerRuleKeys
-import personal.limi.ir.linker.LimiIrLinker
 import personal.limi.ir.model.IrBundle
 import personal.limi.ir.model.IrModule
 import personal.limi.ir.model.IrRuleGroupInfo
@@ -21,16 +16,16 @@ import personal.limi.logic.rules.cloud.RuleDecodeCache
 import personal.limi.logic.rules.cloud.brave.CleanUrlsRuleKeys
 import personal.limi.logic.rules.cloud.brave.DebounceRuleKeys
 import personal.limi.logic.rules.cloud.brave.QueryFilterRuleKeys
-import personal.limi.logic.rules.cloud.brave.decodeCleanUrlsRules
-import personal.limi.logic.rules.cloud.brave.decodeDebounceRules
-import personal.limi.logic.rules.cloud.brave.decodeQueryFilterRules
 import personal.limi.logic.rules.cloud.clearurlsxyz.ClearUrlsRuleKeys
-import personal.limi.logic.rules.cloud.clearurlsxyz.decodeClearUrlsRules
 import personal.limi.logic.rules.cloud.firefox.FirefoxRuleKeys
+import personal.limi.logic.rules.cloud.untracker.UntrackerRuleKeys
 import personal.limi.utils.datastore.DataStorePreferences
 
-/** Snapshot of all persisted upstream rule payloads compiled on-device into Limi IR. */
+/** Snapshot of all persisted upstream rule payloads compiled on-device into Rust Limi IR. */
+@Serializable
 data class IrSourceInputs(
+  val revision: Long = 0L,
+  val firefoxJson: String = "",
   val firefoxStripList: Set<String> = emptySet(),
   val firefoxAllowList: Set<String> = emptySet(),
   val firefoxLastModified: Long = 0L,
@@ -42,90 +37,81 @@ data class IrSourceInputs(
 )
 
 /**
- * On-device Limi IR compilation & caching façade.
+ * On-device Limi IR compilation & caching façade backed directly by the cross-platform Rust
+ * `Limi-IR` library via [PlatformIrBridge].
  *
- * Each cloud source is compiled incrementally via per-source [RuleDecodeCache]s, linked via
- * [LimiIrLinker], and indexed once into a reusable [LimiIrRuntime]. Switching toggles or rule-group
- * overrides never triggers recompilation.
+ * Rust handles all source compilation, cross-source deduplication, host inverted indexing, and
+ * per-source incremental module caching. Switching rule toggles or per-group [RuleOverrides] never
+ * triggers recompilation.
  */
 object LimiIrEngine {
 
-  private val emptyCleanUrlsModule = IrModule(source = IrSource.BRAVE_CLEAN_URLS)
-  private val emptyDebounceModule = IrModule(source = IrSource.BRAVE_DEBOUNCE)
-  private val emptyQueryFilterModule = IrModule(source = IrSource.BRAVE_QUERY_FILTER)
-  private val emptyClearUrlsModule = IrModule(source = IrSource.CLEAR_URLS)
-  private val emptyUntrackerModule = IrModule(source = IrSource.UNTRACKER)
+  private val sharedHandle: Long by lazy { PlatformIrBridge.createEngine() }
 
-  private val cleanUrlsModuleCache =
-    RuleDecodeCache(emptyCleanUrlsModule) { raw ->
-      BraveIrAdapter.compileCleanUrls(decodeCleanUrlsRules(raw))
+  private val clearUrlsGroupsCache =
+    RuleDecodeCache<List<IrRuleGroupInfo>>(emptyList()) { raw ->
+      compileSource(IrSource.CLEAR_URLS, raw).groups
     }
 
-  private val debounceModuleCache =
-    RuleDecodeCache(emptyDebounceModule) { raw ->
-      BraveIrAdapter.compileDebounce(decodeDebounceRules(raw))
+  private val untrackerGroupsCache =
+    RuleDecodeCache<List<IrRuleGroupInfo>>(emptyList()) { raw ->
+      compileSource(IrSource.UNTRACKER, raw).groups
     }
-
-  private val queryFilterModuleCache =
-    RuleDecodeCache(emptyQueryFilterModule) { raw ->
-      BraveIrAdapter.compileQueryFilter(decodeQueryFilterRules(raw))
-    }
-
-  private val clearUrlsModuleCache =
-    RuleDecodeCache(emptyClearUrlsModule) { raw ->
-      ClearUrlsIrAdapter.compile(decodeClearUrlsRules(raw))
-    }
-
-  private val untrackerModuleCache =
-    RuleDecodeCache(emptyUntrackerModule) { raw -> UntrackerIrAdapter.compile(raw) }
 
   @Volatile private var cachedRuntime: Pair<IrSourceInputs, LimiIrRuntime>? = null
 
-  fun compileBundle(inputs: IrSourceInputs): IrBundle {
-    val modules =
-      buildList<IrModule> {
-        add(BuiltinIrAdapter.utmModule)
-        add(BuiltinIrAdapter.utmEnhancedModule)
-        if (inputs.firefoxStripList.isNotEmpty() || inputs.firefoxAllowList.isNotEmpty()) {
-          add(
-            FirefoxIrAdapter.compile(
-              stripList = inputs.firefoxStripList,
-              allowList = inputs.firefoxAllowList,
-              lastModified = inputs.firefoxLastModified,
-            ),
-          )
-        }
-        val cleanUrls = cleanUrlsModuleCache.decode(inputs.braveCleanUrlsRaw)
-        if (cleanUrls.rules.isNotEmpty()) add(cleanUrls)
+  /** Returns the native Rust Limi IR schema version. */
+  fun nativeVersion(): Int = PlatformIrBridge.version()
 
-        val debounce = debounceModuleCache.decode(inputs.braveDebounceRaw)
-        if (debounce.rules.isNotEmpty()) add(debounce)
-
-        val queryFilter = queryFilterModuleCache.decode(inputs.braveQueryFilterRaw)
-        if (queryFilter.rules.isNotEmpty()) add(queryFilter)
-
-        val clearUrls = clearUrlsModuleCache.decode(inputs.clearUrlsRaw)
-        if (clearUrls.rules.isNotEmpty() || clearUrls.groups.isNotEmpty()) add(clearUrls)
-
-        val untracker = untrackerModuleCache.decode(inputs.untrackerRaw)
-        if (untracker.rules.isNotEmpty() || untracker.groups.isNotEmpty()) add(untracker)
-      }
-    return LimiIrLinker.link(modules)
+  /** Compiles a single upstream source payload into a declarative [IrModule] via Rust. */
+  fun compileSource(source: IrSource, rawPayload: String = ""): IrModule {
+    val json = PlatformIrBridge.compileSource(source.id, rawPayload)
+    return limiIrJson.decodeFromString(json)
   }
 
+  /** Links a list of declarative [IrModule]s into a deduplicated [IrBundle] via Rust. */
+  fun linkModules(modules: List<IrModule>): IrBundle {
+    val modulesJson = limiIrJson.encodeToString(ListSerializer(IrModule.serializer()), modules)
+    val bundleJson = PlatformIrBridge.linkModules(modulesJson)
+    return limiIrJson.decodeFromString(bundleJson)
+  }
+
+  /**
+   * Compiles and links a full [IrSourceInputs] snapshot into an [IrBundle] without mutating state.
+   */
+  fun compileBundle(inputs: IrSourceInputs): IrBundle {
+    val handle = PlatformIrBridge.createEngine()
+    return try {
+      val payload = limiIrJson.encodeToString(inputs.copy(revision = 0L))
+      PlatformIrBridge.updateSources(handle, payload)
+      limiIrJson.decodeFromString(PlatformIrBridge.exportBundle(handle))
+    } finally {
+      PlatformIrBridge.destroyEngine(handle)
+    }
+  }
+
+  /**
+   * Returns a cached [LimiIrRuntime] for [inputs], incrementally updating the underlying Rust
+   * engine only when [inputs] changes.
+   */
   fun getRuntime(inputs: IrSourceInputs): LimiIrRuntime {
+    val normalized = inputs.copy(revision = 0L)
     val snapshot = cachedRuntime
-    if (snapshot != null && snapshot.first == inputs) return snapshot.second
-    val runtime = LimiIrRuntime(compileBundle(inputs))
-    cachedRuntime = inputs to runtime
+    if (snapshot != null && snapshot.first == normalized) return snapshot.second
+
+    val rev = PlatformIrBridge.nextRevision()
+    val payload = limiIrJson.encodeToString(normalized.copy(revision = rev))
+    PlatformIrBridge.updateSources(sharedHandle, payload)
+    val runtime = LimiIrRuntime(handle = sharedHandle, ownsHandle = false)
+    cachedRuntime = normalized to runtime
     return runtime
   }
 
   fun clearUrlsGroups(clearUrlsRaw: String): List<IrRuleGroupInfo> =
-    clearUrlsModuleCache.decode(clearUrlsRaw).groups
+    clearUrlsGroupsCache.decode(clearUrlsRaw)
 
   fun untrackerGroups(untrackerRaw: String): List<IrRuleGroupInfo> =
-    untrackerModuleCache.decode(untrackerRaw).groups
+    untrackerGroupsCache.decode(untrackerRaw)
 
   suspend fun loadCurrentInputs(): IrSourceInputs =
     IrSourceInputs(
@@ -134,7 +120,8 @@ object LimiIrEngine {
       firefoxAllowList =
         DataStorePreferences.getStringSet(FirefoxRuleKeys.QUERY_STRIPPING_ALLOW_LIST, emptySet()),
       firefoxLastModified =
-        DataStorePreferences.getLong(FirefoxRuleKeys.QUERY_STRIPPING_LAST_MODIFIED, 0L),
+        DataStorePreferences.getLong(FirefoxRuleKeys.QUERY_STRIPPING_LAST_MODIFIED, 0L)
+          .coerceAtLeast(0L),
       braveCleanUrlsRaw = DataStorePreferences.getString(CleanUrlsRuleKeys.RULES, ""),
       braveDebounceRaw = DataStorePreferences.getString(DebounceRuleKeys.RULES, ""),
       braveQueryFilterRaw = DataStorePreferences.getString(QueryFilterRuleKeys.RULES, ""),

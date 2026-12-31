@@ -91,12 +91,14 @@ kotlin {
       implementation(libs.kotlinx.coroutines.play.services)
       implementation(libs.androidx.browser)
       implementation(libs.barcode.scanning)
+      implementation(libs.limi.ir.android)
     }
     commonTest.dependencies {
       implementation(libs.kotlin.test)
     }
     getByName("androidHostTest").dependencies {
       implementation(project(":tear-host"))
+      implementation(libs.limi.ir.host)
     }
   }
 }
@@ -140,13 +142,15 @@ abstract class PrepareTearHostTask : DefaultTask() {
     file.writeText(
       """
       #!/bin/sh
-      exec "$javaBin" -cp "$cp" ${mainClass.get()} "$@"
+      exec "$javaBin" --enable-native-access=ALL-UNNAMED -cp "$cp" ${mainClass.get()} "$@"
       """
         .trimIndent() + "\n",
     )
     file.setExecutable(true)
   }
 }
+
+tasks.withType<Test>().configureEach { jvmArgs("--enable-native-access=ALL-UNNAMED") }
 
 tasks.register<PrepareTearHostTask>("prepareTearHost") {
   group = "verification"

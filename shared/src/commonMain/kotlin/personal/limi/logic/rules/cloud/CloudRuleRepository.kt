@@ -8,8 +8,8 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
-import personal.limi.ir.adapters.UntrackerIrAdapter
-import personal.limi.ir.adapters.UntrackerRuleKeys
+import personal.limi.ir.LimiIrEngine
+import personal.limi.ir.model.IrSource
 import personal.limi.logic.rules.cloud.brave.BraveQueryRule
 import personal.limi.logic.rules.cloud.brave.CleanUrlsRuleKeys
 import personal.limi.logic.rules.cloud.brave.DebounceRuleKeys
@@ -21,6 +21,7 @@ import personal.limi.logic.rules.cloud.clearurlsxyz.ClearUrlsRuleKeys
 import personal.limi.logic.rules.cloud.clearurlsxyz.parseClearUrls
 import personal.limi.logic.rules.cloud.firefox.FirefoxRuleKeys
 import personal.limi.logic.rules.cloud.firefox.parseQueryStrippingRecords
+import personal.limi.logic.rules.cloud.untracker.UntrackerRuleKeys
 import personal.limi.ui.screen.SettingIds
 import personal.limi.utils.datastore.DataStorePreferences
 
@@ -139,7 +140,7 @@ object CloudRuleRepository {
 
   suspend fun syncUntracker() {
     val body = fetchText(UNTRACKER_RULES_URL)
-    val module = UntrackerIrAdapter.compile(body)
+    val module = LimiIrEngine.compileSource(IrSource.UNTRACKER, body)
     check(module.rules.isNotEmpty()) { "Untracker rules parse failed or empty" }
     DataStorePreferences.putString(UntrackerRuleKeys.RULES, body)
     DataStorePreferences.putString(UntrackerRuleKeys.VERSION_HASH, contentHash(body))

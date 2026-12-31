@@ -361,8 +361,10 @@ data class IrAppliedRuleTrace(
   val detail: String,
 )
 
+@Serializable
 data class IrCleanResult(
   val cleanedUrl: String,
   val changed: Boolean,
   val traces: List<IrAppliedRuleTrace> = emptyList(),
+  val callbackErrors: List<String> = emptyList(),
 )

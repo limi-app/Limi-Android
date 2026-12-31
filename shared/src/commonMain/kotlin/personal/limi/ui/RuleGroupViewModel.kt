@@ -7,12 +7,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import personal.limi.ir.LimiIrEngine
-import personal.limi.ir.adapters.UntrackerRuleKeys
 import personal.limi.ir.model.IrRuleGroupInfo
 import personal.limi.ir.model.IrSource
 import personal.limi.ir.model.RuleOverrides
 import personal.limi.logic.RuleIds
 import personal.limi.logic.rules.cloud.clearurlsxyz.ClearUrlsRuleKeys
+import personal.limi.logic.rules.cloud.untracker.UntrackerRuleKeys
 import personal.limi.utils.asState
 import personal.limi.utils.datastore.DataStorePreferences
 

@@ -21,7 +21,6 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
 import personal.limi.data.model.LimiHistoryEntity
 import personal.limi.ir.LimiIrEngine
-import personal.limi.ir.adapters.UntrackerRuleKeys
 import personal.limi.ir.model.IrRuleGroupInfo
 import personal.limi.ir.model.RuleOverrides
 import personal.limi.logic.RuleIds
@@ -31,6 +30,7 @@ import personal.limi.logic.rules.cloud.brave.DebounceRuleKeys
 import personal.limi.logic.rules.cloud.brave.QueryFilterRuleKeys
 import personal.limi.logic.rules.cloud.clearurlsxyz.ClearUrlsRuleKeys
 import personal.limi.logic.rules.cloud.firefox.FirefoxRuleKeys
+import personal.limi.logic.rules.cloud.untracker.UntrackerRuleKeys
 import personal.limi.platform.LimiPlatformActions
 import personal.limi.platform.PlatformImageRef
 import personal.limi.platform.ioDispatcher

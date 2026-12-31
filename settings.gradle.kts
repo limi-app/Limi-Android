@@ -20,6 +20,7 @@ plugins {
 
 dependencyResolutionManagement {
     repositories {
+        mavenLocal()
         google {
             mavenContent {
                 includeGroupAndSubgroups("androidx")
@@ -28,6 +29,19 @@ dependencyResolutionManagement {
             }
         }
         mavenCentral()
+        maven {
+            name = "GitHubPackagesLimiIR"
+            url = uri("https://maven.pkg.github.com/limi-app/Limi-IR")
+            credentials {
+                username =
+                    providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+                password =
+                    providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+            }
+            mavenContent {
+                includeGroup("personal.limi")
+            }
+        }
     }
 }
 
